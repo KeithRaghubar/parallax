@@ -1,0 +1,29 @@
+[package]
+name = "parallax-bench"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+description = "Provenance-aware A/B runtime measurement for self-built COSMIC/Wayland packages"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "parallax"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zstd = "0.13"
+
+# Wayland probe. Kept as its own dependency block so the measurement layer
+# can be feature-gated off for CI runs that have no compositor.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+
+[dev-dependencies]
+
+[profile.release]
+debug = 1        # keep symbols; we profile this tool with perf
