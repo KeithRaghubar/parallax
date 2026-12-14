@@ -14,7 +14,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -60,8 +60,9 @@ enum Line<'a> {
 pub struct Recorder {
     frames: SyncSender<Frame>,
     dropped: Arc<AtomicU64>,
-    /// Disconnects when the writer thread is done.
-    done: Receiver<()>,
+    /// Disconnects when the writer thread is done. The mutex only makes the
+    /// recorder shareable between threads; `finish` is the one user.
+    done: Mutex<Receiver<()>>,
     thread: JoinHandle<()>,
 }
 
@@ -93,7 +94,7 @@ impl Recorder {
         Ok(Recorder {
             frames,
             dropped,
-            done,
+            done: Mutex::new(done),
             thread,
         })
     }
@@ -110,7 +111,11 @@ impl Recorder {
     /// Write what is queued and the footer, waiting at most [`FINISH_TIMEOUT`].
     pub fn finish(self) {
         drop(self.frames);
-        if self.done.recv_timeout(FINISH_TIMEOUT) == Err(RecvTimeoutError::Disconnected) {
+        let done = self
+            .done
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        if done.recv_timeout(FINISH_TIMEOUT) == Err(RecvTimeoutError::Disconnected) {
             let _ = self.thread.join();
         }
     }
@@ -239,7 +244,7 @@ fn write_out(out: &mut impl Write, buffer: &mut Vec<u8>) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::{Arc, Condvar, Mutex};
+    use std::sync::Condvar;
     use std::time::{Duration, Instant};
 
     const FIXTURE: &str = include_str!("../../tests/data/layer-log-v1.jsonl");
