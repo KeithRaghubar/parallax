@@ -1,5 +1,7 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use parallax_bench::layer_log;
+use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
@@ -46,6 +48,8 @@ enum Command {
     Provenance { package: String },
     /// Show the current environment fingerprint.
     Env,
+    /// Summarise a frame log written by the parallax Vulkan layer.
+    Frames { log: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -62,5 +66,13 @@ fn main() -> Result<()> {
             anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1")
         }
         Command::Env => anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1"),
+        Command::Frames { log } => {
+            let text = std::fs::read_to_string(&log)
+                .map_err(anyhow::Error::from)
+                .and_then(|text| layer_log::report(&layer_log::parse(&text)?))
+                .with_context(|| log.display().to_string())?;
+            print!("{text}");
+            Ok(())
+        }
     }
 }

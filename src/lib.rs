@@ -3,6 +3,7 @@
 //! See `docs/design.md` for the design this implements.
 
 pub mod env;
+pub mod layer_log;
 pub mod manifest;
 pub mod probe;
 pub mod provenance;

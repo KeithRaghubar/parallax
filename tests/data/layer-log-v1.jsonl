@@ -1,0 +1,4 @@
+{"kind":"header","version":1,"process":"vkcube","pid":4242,"device":"Test GPU","driver_version":7}
+{"kind":"frame","swapchain":10,"t_ns":1000000000}
+{"kind":"frame","swapchain":10,"t_ns":1016000000}
+{"kind":"end","dropped":0}
