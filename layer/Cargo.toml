@@ -1,0 +1,22 @@
+[package]
+name = "parallax-layer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+description = "Vulkan layer that logs when an application presents each frame"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+# This library is loaded into other people's processes: keep it small, and keep
+# parallax-bench (SQLite, clap, Wayland) out of it.
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["std"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+ash = { version = "0.38", default-features = false, features = ["std", "loaded"] }
+tempfile = "3"

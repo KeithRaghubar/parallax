@@ -6,6 +6,10 @@ rust-version = "1.90"
 description = "Provenance-aware A/B runtime measurement for self-built COSMIC/Wayland packages"
 license = "GPL-3.0-or-later"
 
+[workspace]
+members = ["layer"]
+default-members = [".", "layer"]
+
 [[bin]]
 name = "parallax"
 path = "src/main.rs"
