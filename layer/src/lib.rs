@@ -11,9 +11,13 @@ pub mod dispatch;
 pub mod loader;
 pub mod recorder;
 
-use ash::vk;
+use ash::vk::{self, Handle};
 use dispatch::{key, typed, DeviceData, InstanceData, DEVICES, INSTANCES};
+use recorder::{DeviceInfo, Frame, Recorder};
 use std::ffi::{c_char, CStr};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// The only symbol the loader looks up by name.
 ///
@@ -116,7 +120,10 @@ unsafe extern "system" fn create_instance(
     }
 
     let instance = *instance;
-    let Some(destroy_instance) = typed(next(instance, c"vkDestroyInstance".as_ptr())) else {
+    let (Some(destroy_instance), Some(get_physical_device_properties)) = (
+        typed(next(instance, c"vkDestroyInstance".as_ptr())),
+        typed(next(instance, c"vkGetPhysicalDeviceProperties".as_ptr())),
+    ) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     INSTANCES.insert(
@@ -125,6 +132,7 @@ unsafe extern "system" fn create_instance(
             instance,
             get_instance_proc_addr: next,
             destroy_instance,
+            get_physical_device_properties,
         },
     );
     vk::Result::SUCCESS
@@ -178,7 +186,7 @@ unsafe extern "system" fn create_device(
             get_device_proc_addr: next,
             destroy_device,
             queue_present: typed(next(device, c"vkQueuePresentKHR".as_ptr())),
-            recorder: None,
+            recorder: never_unwind(|| start_recorder(&instance, physical_device)).flatten(),
         },
     );
     vk::Result::SUCCESS
@@ -192,7 +200,14 @@ unsafe extern "system" fn destroy_device(
         return;
     }
     if let Some(data) = DEVICES.remove(key(device)) {
-        (data.destroy_device)(device, allocator);
+        let next = data.destroy_device;
+        // Vulkan forbids using a device while it is being destroyed, so this is
+        // the last reference. If an application breaks that rule, the recorder
+        // closes the log by itself when the other call lets go.
+        if let Some(recorder) = Arc::into_inner(data).and_then(|data| data.recorder) {
+            never_unwind(|| recorder.finish());
+        }
+        next(device, allocator);
     }
 }
 
@@ -200,11 +215,58 @@ unsafe extern "system" fn queue_present(
     queue: vk::Queue,
     present_info: *const vk::PresentInfoKHR,
 ) -> vk::Result {
+    let t_ns = recorder::now_ns();
     let data = DEVICES.get(key(queue));
+    if let Some(recorder) = data.as_ref().and_then(|d| d.recorder.as_ref()) {
+        never_unwind(|| record_present(recorder, present_info, t_ns));
+    }
     match data.as_ref().and_then(|d| d.queue_present) {
         Some(next) => next(queue, present_info),
         // Unreachable: this function is only handed out for devices that have
         // a `queue_present` to call.
         None => vk::Result::ERROR_UNKNOWN,
     }
+}
+
+/// Start recording a new device, if the user asked for it. Any failure leaves
+/// the application running without a log.
+unsafe fn start_recorder(
+    instance: &InstanceData,
+    physical_device: vk::PhysicalDevice,
+) -> Option<Recorder> {
+    let dir = std::env::var_os("PARALLAX_LAYER_DIR").filter(|dir| !dir.is_empty())?;
+    let dir = PathBuf::from(dir);
+
+    let mut properties = vk::PhysicalDeviceProperties::default();
+    (instance.get_physical_device_properties)(physical_device, &mut properties);
+    let device = properties.device_name_as_c_str().unwrap_or(c"unknown");
+    let process = std::fs::read("/proc/self/comm").unwrap_or_default();
+    let info = DeviceInfo {
+        process: String::from_utf8_lossy(&process).trim_end().to_string(),
+        pid: std::process::id(),
+        device: device.to_string_lossy().into_owned(),
+        driver_version: properties.driver_version,
+    };
+    Recorder::start(&dir, info)
+        .inspect_err(|e| recorder::warn(&format!("not recording: {}: {e}", dir.display())))
+        .ok()
+}
+
+unsafe fn record_present(recorder: &Recorder, present_info: *const vk::PresentInfoKHR, t_ns: u64) {
+    let Some(info) = present_info.as_ref() else {
+        return;
+    };
+    for i in 0..info.swapchain_count as usize {
+        recorder.offer(Frame {
+            swapchain: (*info.p_swapchains.add(i)).as_raw(),
+            t_ns,
+        });
+    }
+}
+
+/// Run our own bookkeeping so that a bug in it cannot take the host down: a
+/// panic crossing into C aborts the process. Calls to the next layer stay
+/// outside, so they always happen.
+fn never_unwind<T>(body: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(body)).ok()
 }

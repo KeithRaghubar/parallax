@@ -12,6 +12,7 @@ pub struct InstanceData {
     pub instance: vk::Instance,
     pub get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
     pub destroy_instance: vk::PFN_vkDestroyInstance,
+    pub get_physical_device_properties: vk::PFN_vkGetPhysicalDeviceProperties,
 }
 
 pub struct DeviceData {
