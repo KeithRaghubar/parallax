@@ -9,7 +9,9 @@ faster than the stock packages in `extra`, or whether a local build introduced a
 regression. It is an A/B regression detector with stated uncertainty, not a
 benchmark suite.
 
-The crate is `parallax-bench`; the binary is `parallax`.
+The crate is `parallax-bench`; the binary is `parallax`. A second workspace
+member, `layer/` (`parallax-layer`), is a Vulkan layer loaded into other
+applications. Select one crate with `make test ARGS="-p parallax-layer"`.
 
 **`docs/design.md` is the source of truth.** It records the approved design, the
 verified facts the design rests on, and the milestone breakdown. Read it before
@@ -24,14 +26,15 @@ make test ARGS="--test stats <test_name>"      # a single test
 make test-x                                    # serial, with output
 make lint                                      # clippy -D warnings
 make check                                     # fmt --check + clippy + test  (the gate)
+make layer-run APP="vkcube --c 2000"           # run an app with the Vulkan layer logging
 ```
 
 `make check` must exit 0 before any work is considered done.
 
 ## Project status
 
-Pre-implementation. Pure logic is written and tested; anything requiring a live
-compositor or deeper system integration is stubbed.
+Early. Pure logic and the Vulkan layer are written and tested; anything requiring
+a live compositor or deeper system integration is stubbed.
 
 Stubs `bail!` with a pointer to their milestone in `docs/design.md`. **Do not
 replace a stub with invented behaviour** — a stub that returns plausible-looking
@@ -39,7 +42,8 @@ numbers is worse than one that fails, because this tool's entire value is that
 its output can be trusted. Implement the milestone or leave the stub.
 
 Implemented: `stats` (all), `manifest`, `store` schema, `probe::intervals_ms` /
-`discard_warmup`, `provenance::parse_comment`, `env::hash`.
+`discard_warmup`, `provenance::parse_comment`, `env::hash`, `layer_log` (and the
+`frames` command), and all of `layer/`.
 Stubbed: `probe::record`, `probe::toplevel_watch`, `stimulus::launch`,
 `provenance::package_state`, `env::capture`.
 
@@ -54,6 +58,10 @@ Five separable components feeding a store and a comparison:
 - **stimulus** — launches `vkmark`/`glmark2` as a reproducible workload.
 - **store** — SQLite, one zstd-compressed frame-series blob per run.
 - **stats** — quantiles, bootstrap CIs, Mann-Whitney U; renders the verdict.
+
+Separately, **layer/** logs present calls from inside Vulkan applications and
+`layer_log` summarises them. It does not feed the store yet. Design:
+`docs/superpowers/specs/2026-12-14-vulkan-layer-design.md`.
 
 ### Constraints that are not obvious from the code
 
@@ -74,6 +82,15 @@ These were established by verification and are easy to unknowingly violate:
   tool imports the other. parallax only *reads* a restore-point manifest to
   confirm one exists; sysforge owns writing and restoring.
 
+- **The layer and `parallax-bench` share a file format only.** Neither crate may
+  depend on the other, even for tests: the layer runs inside other people's
+  processes and must stay small. `tests/data/layer-log-v1.jsonl` pins the format
+  and both crates test against it; changing it means a new format version.
+- **The layer must never crash, block, or alter its host.** Recording drops and
+  counts records rather than wait, its thread blocks all signals, and it is
+  linked `-z nodelete` because the loader unloads layers while that thread may
+  still be running. Do not remove these as apparent clutter.
+
 ### Measurement invariants
 
 Violating any of these silently produces confident wrong answers:
@@ -86,6 +103,10 @@ Violating any of these silently produces confident wrong answers:
 - **Deep tail matters.** A stutter every 300 frames is 0.33% of frames and sits
   above p99.67 — invisible at p99. That is why `Comparison` carries
   `effect_ms_p999`.
+- **Never compare present-call intervals with presentation timestamps.** The layer
+  sees when an application *called* present; the probe sees when a frame was
+  *shown*. A dropped layer record looks like a stutter, so `frames` prints no
+  quantiles when any were dropped.
 - **Comparison must refuse to run across differing environment fingerprints.**
   A Mesa or kernel bump between runs invalidates the comparison outright.
 - **Bootstrap resampling uses a fixed seed** so a verdict is stable across

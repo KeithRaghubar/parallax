@@ -1,0 +1,11 @@
+{
+    "file_format_version": "1.2.0",
+    "layer": {
+        "name": "VK_LAYER_PARALLAX_frames",
+        "type": "GLOBAL",
+        "library_path": "../../target/release/libparallax_layer.so",
+        "api_version": "1.4.303",
+        "implementation_version": "1",
+        "description": "Logs when an application presents each frame"
+    }
+}

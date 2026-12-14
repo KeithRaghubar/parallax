@@ -54,6 +54,12 @@ Five components, deliberately separable:
 - **store** — SQLite; one zstd-compressed frame-series blob per run.
 - **compare** — two labels in, a verdict out.
 
+A second source of frame data, added 2026-12-14, is a Vulkan layer that logs
+present calls from inside an application. It records something different from the
+probe (when present was *called*, not when the frame was shown), does not feed the
+store yet, and cannot see OpenGL applications such as `cosmic-comp`. See
+[its design](superpowers/specs/2026-12-14-vulkan-layer-design.md).
+
 Design rule: **provenance is measured at record time, never typed by the
 operator.** Reconstructing provenance from filenames breaks on any hyphenated
 package name, which is nearly all of them.
