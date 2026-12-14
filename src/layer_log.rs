@@ -28,6 +28,8 @@ pub struct Header {
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct FrameRecord {
+    /// Numbered per device in creation order. Not the Vulkan handle, which
+    /// drivers reuse once a swapchain is destroyed.
     pub swapchain: u64,
     /// When present was called, nanoseconds on CLOCK_MONOTONIC.
     pub t_ns: u64,
@@ -163,7 +165,7 @@ pub fn report(log: &LayerLog) -> Result<String> {
     }
     for s in &series {
         let xs = &s.intervals_ms;
-        writeln!(out, "\nswapchain {:#x}", s.swapchain)?;
+        writeln!(out, "\nswapchain {}", s.swapchain)?;
         if xs.is_empty() {
             writeln!(out, "  not enough frames after the {WARMUP_SECS} s warmup")?;
             continue;

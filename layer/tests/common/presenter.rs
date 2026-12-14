@@ -14,6 +14,9 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         unsafe {
+            // Rust ignores SIGPIPE; most Vulkan applications do not.
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+
             let entry = ash::Entry::load().unwrap();
             let layers = entry.enumerate_instance_layer_properties().unwrap();
             assert!(
@@ -128,13 +131,15 @@ pub fn run(opts: &PresenterOpts) {
 
         for _ in 0..opts.devices {
             let device = app.create_device(&[khr::swapchain::NAME.as_ptr()]);
-            present_frames(&app, &device, &swapchain_info, opts);
+            for _ in 0..opts.swapchains {
+                present_frames(&app, &device, &swapchain_info, opts);
+            }
             device.destroy_device(None);
         }
         surfaces.destroy_surface(surface, None);
     }
     app.destroy();
-    println!("presented {}", opts.frames * opts.devices);
+    println!("presented {}", opts.frames * opts.swapchains * opts.devices);
 }
 
 unsafe fn present_frames(

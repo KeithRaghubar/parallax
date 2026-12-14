@@ -71,6 +71,11 @@ Vulkan types come from `ash`. The loader's layer-interface structs from
 `vkGetDeviceProcAddr`, `vkCreateInstance`, `vkDestroyInstance`,
 `vkCreateDevice`, `vkDestroyDevice`, `vkQueuePresentKHR`.
 
+Added after the final review: `vkCreateSwapchainKHR` and
+`vkCreateSharedSwapchainsKHR`, only to number swapchains. Drivers reuse the handle
+of a destroyed swapchain, so logging handles merged separate swapchains after a
+resize and reported the time between them as one long interval.
+
 Everything else goes straight to the next layer or driver.
 
 ### Data flow
@@ -92,7 +97,7 @@ PID and a counter. If the variable is unset, nothing is recorded.
 JSON lines **(call)**, because it can be inspected by hand:
 
 - header: format version, process name, PID, device name, driver version
-- frame: swapchain handle, timestamp in nanoseconds
+- frame: swapchain number (per device, in creation order), timestamp in nanoseconds
 - footer: dropped count, written on clean device destruction
 
 A missing footer means the application was killed. The reader accepts the file,
@@ -115,7 +120,9 @@ Nothing is installed system-wide. **(call)**
 ### Failure handling
 
 Recording failures (unwritable directory, full disk) disable recording, print one
-line to stderr, and leave the application running. Panics in the layer's own
+line to stderr, and leave the application running. The log is opened on the
+background thread too: a dead network mount could otherwise hang the application,
+and a warning to a closed stderr could kill it with SIGPIPE. Panics in the layer's own
 recording code are caught before they can cross into C.
 
 ## Testing

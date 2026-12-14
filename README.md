@@ -19,7 +19,6 @@ been shipping myself a regression?**
   the real toolchain read from the ELF `.comment` section.
 - Compares two labelled runs and reports an effect size in milliseconds with a
   confidence interval, or says there is no detectable difference.
-
 - Logs when any Vulkan application presents each frame, through an optional
   Vulkan layer (see below).
 
@@ -60,7 +59,8 @@ This affects that one launch; nothing is installed system-wide. Set
 The result is the **present-call interval**: the time between the application's
 calls to present. It is *not* when frames reached the screen, so it cannot be
 compared with compositor presentation timestamps. The first 2 seconds are
-discarded, and a quantile is only printed when there are enough frames to support
+discarded, each swapchain is reported separately (a resize creates a new one), and
+a quantile is only printed when there are enough frames to support
 it (1000 for p99.9).
 
 OpenGL applications, including `cosmic-comp`, are not visible to a Vulkan layer.

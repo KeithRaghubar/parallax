@@ -12,11 +12,14 @@ use std::sync::OnceLock;
 
 pub const LAYER_NAME: &str = "VK_LAYER_PARALLAX_frames";
 pub const LIBRARY: &str = "libparallax_layer.so";
+const COPY_NAME: &str = "VK_LAYER_PARALLAX_copy";
 
 #[derive(Clone)]
 pub struct PresenterOpts {
-    /// Frames presented per device.
+    /// Frames presented per swapchain.
     pub frames: u32,
+    /// Swapchains to create per device, each replacing the last as a resize does.
+    pub swapchains: u32,
     /// Sleep 50 ms before presenting this frame.
     pub pause_at: Option<u32>,
     /// Devices to create, one after another.
@@ -25,16 +28,23 @@ pub struct PresenterOpts {
     pub log_dir: Option<PathBuf>,
     /// Die by SIGKILL after the last frame instead of shutting down.
     pub kill_self: bool,
+    /// Load a second copy of the layer below the first.
+    pub stacked: bool,
+    /// Give the application a stderr nobody reads, so writing raises SIGPIPE.
+    pub broken_stderr: bool,
 }
 
 impl Default for PresenterOpts {
     fn default() -> Self {
         PresenterOpts {
             frames: 30,
+            swapchains: 1,
             pause_at: None,
             devices: 1,
             log_dir: None,
             kill_self: false,
+            stacked: false,
+            broken_stderr: false,
         }
     }
 }
@@ -45,10 +55,12 @@ impl PresenterOpts {
         let var = |name: &str| std::env::var(format!("PARALLAX_TEST_{name}")).ok();
         Some(PresenterOpts {
             frames: var("FRAMES")?.parse().unwrap(),
+            swapchains: var("SWAPCHAINS")?.parse().unwrap(),
             pause_at: var("PAUSE_AT").map(|v| v.parse().unwrap()),
             devices: var("DEVICES")?.parse().unwrap(),
             log_dir: None,
             kill_self: var("KILL_SELF").is_some(),
+            ..Default::default()
         })
     }
 }
@@ -61,7 +73,15 @@ pub fn run_presenter(opts: &PresenterOpts) -> Output {
 /// Run one `#[test]` of this binary as a separate process with the layer on.
 pub fn run_child(test: &str, opts: &PresenterOpts) -> Output {
     let manifest_dir = tempfile::tempdir().unwrap();
-    write_manifest(manifest_dir.path());
+    write_manifest(manifest_dir.path(), LAYER_NAME, layer_library());
+    let mut layers = LAYER_NAME.to_string();
+    if opts.stacked {
+        // A separate file, so the linker gives it its own code and state.
+        let copy = manifest_dir.path().join("libparallax_layer_copy.so");
+        std::fs::copy(layer_library(), &copy).unwrap();
+        write_manifest(manifest_dir.path(), COPY_NAME, &copy);
+        layers = format!("{LAYER_NAME}:{COPY_NAME}");
+    }
 
     let mut child = Command::new(std::env::current_exe().unwrap());
     child
@@ -69,10 +89,11 @@ pub fn run_child(test: &str, opts: &PresenterOpts) -> Output {
         .env("VK_DRIVER_FILES", lavapipe())
         .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
         .env("VK_ADD_LAYER_PATH", manifest_dir.path())
-        .env("VK_INSTANCE_LAYERS", LAYER_NAME)
+        .env("VK_INSTANCE_LAYERS", layers)
         .env_remove("VK_LAYER_PATH")
         .env_remove("PARALLAX_LAYER_DIR")
         .env("PARALLAX_TEST_FRAMES", opts.frames.to_string())
+        .env("PARALLAX_TEST_SWAPCHAINS", opts.swapchains.to_string())
         .env("PARALLAX_TEST_DEVICES", opts.devices.to_string());
     if let Some(frame) = opts.pause_at {
         child.env("PARALLAX_TEST_PAUSE_AT", frame.to_string());
@@ -82,6 +103,11 @@ pub fn run_child(test: &str, opts: &PresenterOpts) -> Output {
     }
     if opts.kill_self {
         child.env("PARALLAX_TEST_KILL_SELF", "1");
+    }
+    if opts.broken_stderr {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        child.stderr(writer);
     }
     child.output().unwrap()
 }
@@ -98,19 +124,19 @@ fn lavapipe() -> PathBuf {
     icd
 }
 
-fn write_manifest(dir: &Path) {
+fn write_manifest(dir: &Path, name: &str, library: &Path) {
     let manifest = serde_json::json!({
         "file_format_version": "1.2.0",
         "layer": {
-            "name": LAYER_NAME,
+            "name": name,
             "type": "GLOBAL",
-            "library_path": layer_library(),
+            "library_path": library,
             "api_version": "1.4.303",
             "implementation_version": "1",
             "description": "parallax frame log",
         }
     });
-    std::fs::write(dir.join("layer.json"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join(format!("{name}.json")), manifest.to_string()).unwrap();
 }
 
 /// Build the layer and ask cargo where it put it.

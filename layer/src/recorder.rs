@@ -34,6 +34,7 @@ pub struct DeviceInfo {
 }
 
 pub struct Frame {
+    /// Which of the device's swapchains, numbered in creation order.
     pub swapchain: u64,
     pub t_ns: u64,
 }
@@ -67,15 +68,25 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// Open a new log in `dir`, creating the directory if needed.
+    /// Record to a new log in `dir`, creating the directory if needed.
+    ///
+    /// Only fails if no thread can be started. The log is opened on that thread
+    /// because a dead network mount can block for ever, and because it is the
+    /// one place where warning is safe: writing to a closed stderr raises
+    /// SIGPIPE, which would kill an application that has not blocked it.
     pub fn start(dir: &Path, info: DeviceInfo) -> io::Result<Self> {
-        std::fs::create_dir_all(dir)?;
-        let file = create_log(dir, &info)?;
-        Self::with_writer(file, QUEUE_CAPACITY, info)
+        // Resolved now, in case the application changes directory meanwhile.
+        let dir = std::path::absolute(dir)?;
+        let open = move |info: &DeviceInfo| {
+            std::fs::create_dir_all(&dir)
+                .and_then(|()| create_log(&dir, info))
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dir.display())))
+        };
+        Self::spawn(open, QUEUE_CAPACITY, info)
     }
 
-    fn with_writer(
-        out: impl Write + Send + 'static,
+    fn spawn<W: Write>(
+        open: impl FnOnce(&DeviceInfo) -> io::Result<W> + Send + 'static,
         capacity: usize,
         info: DeviceInfo,
     ) -> io::Result<Self> {
@@ -86,8 +97,10 @@ impl Recorder {
             let dropped = dropped.clone();
             spawn_without_signals(move || {
                 let _done = done_tx;
-                if let Err(e) = write_log(out, &info, &incoming, &dropped) {
-                    warn(&format!("recording stopped: {e}"));
+                let result = open(&info).and_then(|out| write_log(out, &info, &incoming, &dropped));
+                if let Err(e) = result {
+                    // Not `eprintln!`, which panics if stderr is unwritable.
+                    let _ = writeln!(io::stderr(), "parallax-layer: not recording: {e}");
                 }
             })?
         };
@@ -130,11 +143,6 @@ pub fn now_ns() -> u64 {
     // SAFETY: `ts` is a valid out-pointer, and CLOCK_MONOTONIC always exists.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
-}
-
-/// One line on stderr. Not `eprintln!`, which panics if stderr is unwritable.
-pub fn warn(message: &str) {
-    let _ = writeln!(io::stderr(), "parallax-layer: {message}");
 }
 
 fn create_log(dir: &Path, info: &DeviceInfo) -> io::Result<File> {
@@ -258,6 +266,10 @@ mod tests {
         }
     }
 
+    fn spawn_with(out: impl Write + Send + 'static, capacity: usize) -> io::Result<Recorder> {
+        Recorder::spawn(move |_| Ok(out), capacity, info())
+    }
+
     fn files(dir: &Path) -> Vec<PathBuf> {
         let mut found: Vec<_> = std::fs::read_dir(dir)
             .unwrap()
@@ -315,7 +327,7 @@ mod tests {
     #[test]
     fn slow_writer_never_blocks_offer() {
         let gate = Gate::default();
-        let recorder = Recorder::with_writer(gate.clone(), 4, info()).unwrap();
+        let recorder = spawn_with(gate.clone(), 4).unwrap();
 
         let started = Instant::now();
         for t_ns in 0..100 {
@@ -335,8 +347,26 @@ mod tests {
 
     #[test]
     fn finish_is_bounded() {
-        let recorder = Recorder::with_writer(Gate::default(), 4, info()).unwrap();
+        let recorder = spawn_with(Gate::default(), 4).unwrap();
         let started = Instant::now();
+        recorder.finish();
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// A log directory on a dead network mount.
+    #[test]
+    fn stalled_open_never_blocks_the_application() {
+        let (_never, stall) = mpsc::channel::<()>();
+        let started = Instant::now();
+        let open = move |_: &DeviceInfo| {
+            let _ = stall.recv();
+            Ok(io::sink())
+        };
+        let recorder = Recorder::spawn(open, 4, info()).unwrap();
+        for t_ns in 0..100 {
+            recorder.offer(Frame { swapchain: 1, t_ns });
+        }
+        assert!(started.elapsed() < Duration::from_millis(100));
         recorder.finish();
         assert!(started.elapsed() < Duration::from_secs(2));
     }
@@ -365,7 +395,7 @@ mod tests {
         let writer = Full {
             calls: calls.clone(),
         };
-        let recorder = Recorder::with_writer(writer, 4096, info()).unwrap();
+        let recorder = spawn_with(writer, 4096).unwrap();
         recorder.offer(Frame {
             swapchain: 1,
             t_ns: 1,
@@ -391,7 +421,7 @@ mod tests {
         });
         let path = dir.path().join("vkcube-4242-0.jsonl");
         let deadline = Instant::now() + Duration::from_secs(2);
-        while !std::fs::read_to_string(&path).unwrap().contains("77") {
+        while !std::fs::read_to_string(&path).is_ok_and(|text| text.contains("77")) {
             assert!(Instant::now() < deadline, "frame never reached the file");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -453,7 +483,7 @@ mod tests {
         }
 
         let (tx, rx) = std::sync::mpsc::channel();
-        let recorder = Recorder::with_writer(Spy(tx), 4, info()).unwrap();
+        let recorder = spawn_with(Spy(tx), 4).unwrap();
         assert!(blocks_sigterm(
             &rx.recv_timeout(Duration::from_secs(2)).unwrap()
         ));

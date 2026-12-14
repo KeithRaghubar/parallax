@@ -199,3 +199,54 @@ fn no_dir_means_no_recording() {
     let stderr = stderr(&output);
     assert!(!stderr.contains("parallax-layer:"), "{stderr}");
 }
+
+/// Drivers reuse the handle of a destroyed swapchain, so logging handles would
+/// merge the series and count the time in between as one long interval.
+#[test]
+fn replaced_swapchains_are_told_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = run_presenter(&PresenterOpts {
+        frames: 10,
+        swapchains: 3,
+        log_dir: Some(dir.path().into()),
+        ..Default::default()
+    });
+    assert_success(&output);
+
+    let logs = logs(dir.path());
+    let swapchains: Vec<u64> = frames(&logs[0])
+        .iter()
+        .map(|f| f["swapchain"].as_u64().unwrap())
+        .collect();
+    assert_eq!(swapchains, [[1; 10], [2; 10], [3; 10]].concat());
+}
+
+/// With a layer below, a chain link we failed to advance is no longer harmless.
+#[test]
+fn works_above_another_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = run_presenter(&PresenterOpts {
+        log_dir: Some(dir.path().into()),
+        stacked: true,
+        ..Default::default()
+    });
+    assert_success(&output);
+
+    let logs = logs(dir.path());
+    assert_eq!(logs.len(), 2);
+    for log in &logs {
+        assert_eq!(frames(log).len(), 30);
+    }
+}
+
+#[test]
+fn warning_to_closed_stderr_does_not_kill_app() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let output = run_presenter(&PresenterOpts {
+        log_dir: Some(file.path().join("logs")),
+        broken_stderr: true,
+        ..Default::default()
+    });
+    assert_success(&output);
+    assert!(stdout(&output).contains("presented 30"));
+}

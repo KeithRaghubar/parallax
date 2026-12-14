@@ -20,7 +20,36 @@ pub struct DeviceData {
     pub destroy_device: vk::PFN_vkDestroyDevice,
     /// Absent unless the application enabled VK_KHR_swapchain.
     pub queue_present: Option<vk::PFN_vkQueuePresentKHR>,
+    pub create_swapchain: Option<vk::PFN_vkCreateSwapchainKHR>,
+    pub create_shared_swapchains: Option<vk::PFN_vkCreateSharedSwapchainsKHR>,
+    pub swapchains: Swapchains,
     pub recorder: Option<Recorder>,
+}
+
+/// Numbers a device's swapchains in creation order.
+///
+/// Their handles cannot identify them: drivers reuse the handle of a destroyed
+/// swapchain, typically for the very one that replaces it after a resize.
+#[derive(Default)]
+pub struct Swapchains(RwLock<(u64, HashMap<vk::SwapchainKHR, u64>)>);
+
+impl Swapchains {
+    pub fn created(&self, swapchain: vk::SwapchainKHR) -> u64 {
+        let mut guard = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let (last, numbers) = &mut *guard;
+        *last += 1;
+        numbers.insert(swapchain, *last);
+        *last
+    }
+
+    pub fn number(&self, swapchain: vk::SwapchainKHR) -> u64 {
+        let known = {
+            let guard = self.0.read().unwrap_or_else(PoisonError::into_inner);
+            guard.1.get(&swapchain).copied()
+        };
+        // Unknown only if it was created by a call we do not intercept.
+        known.unwrap_or_else(|| self.created(swapchain))
+    }
 }
 
 /// Identifies the instance or device a dispatchable handle belongs to.

@@ -11,8 +11,8 @@ pub mod dispatch;
 pub mod loader;
 pub mod recorder;
 
-use ash::vk::{self, Handle};
-use dispatch::{key, typed, DeviceData, InstanceData, DEVICES, INSTANCES};
+use ash::vk;
+use dispatch::{key, typed, DeviceData, InstanceData, Swapchains, DEVICES, INSTANCES};
 use recorder::{DeviceInfo, Frame, Recorder};
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -52,6 +52,10 @@ unsafe fn device_intercept(name: &CStr) -> vk::PFN_vkVoidFunction {
     match name.to_bytes() {
         b"vkGetDeviceProcAddr" => untyped!(get_device_proc_addr as vk::PFN_vkGetDeviceProcAddr),
         b"vkDestroyDevice" => untyped!(destroy_device as vk::PFN_vkDestroyDevice),
+        b"vkCreateSwapchainKHR" => untyped!(create_swapchain as vk::PFN_vkCreateSwapchainKHR),
+        b"vkCreateSharedSwapchainsKHR" => {
+            untyped!(create_shared_swapchains as vk::PFN_vkCreateSharedSwapchainsKHR)
+        }
         b"vkQueuePresentKHR" => untyped!(queue_present as vk::PFN_vkQueuePresentKHR),
         _ => None,
     }
@@ -186,6 +190,9 @@ unsafe extern "system" fn create_device(
             get_device_proc_addr: next,
             destroy_device,
             queue_present: typed(next(device, c"vkQueuePresentKHR".as_ptr())),
+            create_swapchain: typed(next(device, c"vkCreateSwapchainKHR".as_ptr())),
+            create_shared_swapchains: typed(next(device, c"vkCreateSharedSwapchainsKHR".as_ptr())),
+            swapchains: Swapchains::default(),
             recorder: never_unwind(|| start_recorder(&instance, physical_device)).flatten(),
         },
     );
@@ -211,14 +218,57 @@ unsafe extern "system" fn destroy_device(
     }
 }
 
+unsafe extern "system" fn create_swapchain(
+    device: vk::Device,
+    create_info: *const vk::SwapchainCreateInfoKHR,
+    allocator: *const vk::AllocationCallbacks,
+    swapchain: *mut vk::SwapchainKHR,
+) -> vk::Result {
+    let Some(data) = DEVICES.get(key(device)) else {
+        return vk::Result::ERROR_UNKNOWN;
+    };
+    let Some(next) = data.create_swapchain else {
+        return vk::Result::ERROR_UNKNOWN;
+    };
+    let result = next(device, create_info, allocator, swapchain);
+    if result == vk::Result::SUCCESS {
+        never_unwind(|| data.swapchains.created(*swapchain));
+    }
+    result
+}
+
+unsafe extern "system" fn create_shared_swapchains(
+    device: vk::Device,
+    count: u32,
+    create_infos: *const vk::SwapchainCreateInfoKHR,
+    allocator: *const vk::AllocationCallbacks,
+    swapchains: *mut vk::SwapchainKHR,
+) -> vk::Result {
+    let Some(data) = DEVICES.get(key(device)) else {
+        return vk::Result::ERROR_UNKNOWN;
+    };
+    let Some(next) = data.create_shared_swapchains else {
+        return vk::Result::ERROR_UNKNOWN;
+    };
+    let result = next(device, count, create_infos, allocator, swapchains);
+    if result == vk::Result::SUCCESS {
+        never_unwind(|| {
+            for i in 0..count as usize {
+                data.swapchains.created(*swapchains.add(i));
+            }
+        });
+    }
+    result
+}
+
 unsafe extern "system" fn queue_present(
     queue: vk::Queue,
     present_info: *const vk::PresentInfoKHR,
 ) -> vk::Result {
     let t_ns = recorder::now_ns();
     let data = DEVICES.get(key(queue));
-    if let Some(recorder) = data.as_ref().and_then(|d| d.recorder.as_ref()) {
-        never_unwind(|| record_present(recorder, present_info, t_ns));
+    if let Some(data) = &data {
+        never_unwind(|| record_present(data, present_info, t_ns));
     }
     match data.as_ref().and_then(|d| d.queue_present) {
         Some(next) => next(queue, present_info),
@@ -247,18 +297,18 @@ unsafe fn start_recorder(
         device: device.to_string_lossy().into_owned(),
         driver_version: properties.driver_version,
     };
-    Recorder::start(&dir, info)
-        .inspect_err(|e| recorder::warn(&format!("not recording: {}: {e}", dir.display())))
-        .ok()
+    // Silent on failure: this is the application's thread, where writing to a
+    // closed stderr could kill it. See `Recorder::start`.
+    Recorder::start(&dir, info).ok()
 }
 
-unsafe fn record_present(recorder: &Recorder, present_info: *const vk::PresentInfoKHR, t_ns: u64) {
-    let Some(info) = present_info.as_ref() else {
+unsafe fn record_present(data: &DeviceData, present_info: *const vk::PresentInfoKHR, t_ns: u64) {
+    let (Some(recorder), Some(info)) = (&data.recorder, present_info.as_ref()) else {
         return;
     };
     for i in 0..info.swapchain_count as usize {
         recorder.offer(Frame {
-            swapchain: (*info.p_swapchains.add(i)).as_raw(),
+            swapchain: data.swapchains.number(*info.p_swapchains.add(i)),
             t_ns,
         });
     }
@@ -269,4 +319,104 @@ unsafe fn record_present(recorder: &Recorder, present_info: *const vk::PresentIn
 /// outside, so they always happen.
 fn never_unwind<T>(body: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(body)).ok()
+}
+
+/// The hooks against a fake driver, for what lavapipe cannot be made to do.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ash::vk::Handle;
+
+    unsafe extern "system" fn no_function(
+        _: vk::Device,
+        _: *const c_char,
+    ) -> vk::PFN_vkVoidFunction {
+        None
+    }
+    unsafe extern "system" fn destroy(_: vk::Device, _: *const vk::AllocationCallbacks) {}
+    unsafe extern "system" fn out_of_date(
+        _: vk::Queue,
+        _: *const vk::PresentInfoKHR,
+    ) -> vk::Result {
+        vk::Result::ERROR_OUT_OF_DATE_KHR
+    }
+    unsafe extern "system" fn two_swapchains(
+        _: vk::Device,
+        _: u32,
+        _: *const vk::SwapchainCreateInfoKHR,
+        _: *const vk::AllocationCallbacks,
+        out: *mut vk::SwapchainKHR,
+    ) -> vk::Result {
+        *out = vk::SwapchainKHR::from_raw(70);
+        *out.add(1) = vk::SwapchainKHR::from_raw(80);
+        vk::Result::SUCCESS
+    }
+
+    /// Register a device whose dispatch key is the address of `word`.
+    fn fake_device(word: &mut usize, recorder: Option<Recorder>) -> u64 {
+        *word = word as *mut usize as usize;
+        DEVICES.insert(
+            *word,
+            DeviceData {
+                get_device_proc_addr: no_function,
+                destroy_device: destroy,
+                queue_present: Some(out_of_date),
+                create_swapchain: None,
+                create_shared_swapchains: Some(two_swapchains),
+                swapchains: Swapchains::default(),
+                recorder,
+            },
+        );
+        *word as u64
+    }
+
+    /// Hiding OUT_OF_DATE would stop applications from handling a resize.
+    #[test]
+    fn present_result_reaches_the_application() {
+        let mut word = 0;
+        let handle = fake_device(&mut word, None);
+        let result =
+            unsafe { queue_present(vk::Queue::from_raw(handle), &vk::PresentInfoKHR::default()) };
+        assert_eq!(result, vk::Result::ERROR_OUT_OF_DATE_KHR);
+        unsafe { destroy_device(vk::Device::from_raw(handle), std::ptr::null()) };
+    }
+
+    #[test]
+    fn every_swapchain_in_a_present_is_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let info = DeviceInfo {
+            process: "fake".into(),
+            pid: 1,
+            device: "fake".into(),
+            driver_version: 1,
+        };
+        let recorder = Recorder::start(dir.path(), info).unwrap();
+        let mut word = 0;
+        let handle = fake_device(&mut word, Some(recorder));
+
+        let mut swapchains = [vk::SwapchainKHR::null(); 2];
+        unsafe {
+            let device = vk::Device::from_raw(handle);
+            let null = std::ptr::null();
+            let out = swapchains.as_mut_ptr();
+            let created = create_shared_swapchains(device, 2, std::ptr::null(), null, out);
+            assert_eq!(created, vk::Result::SUCCESS);
+            let present = vk::PresentInfoKHR::default()
+                .swapchains(&swapchains)
+                .image_indices(&[0, 0]);
+            let _ = queue_present(vk::Queue::from_raw(handle), &present);
+            destroy_device(device, null);
+        }
+
+        let log = std::fs::read_to_string(dir.path().join("fake-1-0.jsonl")).unwrap();
+        for swapchain in ["\"swapchain\":1,", "\"swapchain\":2,"] {
+            assert_eq!(log.matches(swapchain).count(), 1, "{log}");
+        }
+    }
+
+    #[test]
+    fn panics_do_not_escape_our_bookkeeping() {
+        assert_eq!(never_unwind(|| panic!("a bug in the layer")), None::<()>);
+        assert_eq!(never_unwind(|| 1), Some(1));
+    }
 }

@@ -81,7 +81,6 @@ These were established by verification and are easy to unknowingly violate:
 - **The sysforge coupling is a file format only** (`src/manifest.rs`). Neither
   tool imports the other. parallax only *reads* a restore-point manifest to
   confirm one exists; sysforge owns writing and restoring.
-
 - **The layer and `parallax-bench` share a file format only.** Neither crate may
   depend on the other, even for tests: the layer runs inside other people's
   processes and must stay small. `tests/data/layer-log-v1.jsonl` pins the format
@@ -89,7 +88,11 @@ These were established by verification and are easy to unknowingly violate:
 - **The layer must never crash, block, or alter its host.** Recording drops and
   counts records rather than wait, its thread blocks all signals, and it is
   linked `-z nodelete` because the loader unloads layers while that thread may
-  still be running. Do not remove these as apparent clutter.
+  still be running. It opens the log and prints warnings on that thread only,
+  since either could hang or kill the host. Do not remove these as apparent
+  clutter.
+- **Swapchain handles are not identities.** Drivers reuse them after a resize, so
+  the layer logs a per-device number assigned at creation.
 
 ### Measurement invariants
 
