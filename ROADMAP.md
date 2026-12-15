@@ -321,8 +321,8 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
   `record` could also refuse to measure a binary that exports
   `__llvm_profile_runtime`. Third, which workload to train on. Training on the
   scenario that later judges the build lets the verdict reward overfitting, and
-  a single fullscreen client mostly exercises direct scanout rather than the
-  composition paths of a normal session. Fourth, how a PGO variant is labelled,
+  one rate-limited window on an idle desktop exercises far less than a normal
+  session: no window moves, few surfaces, little damage. Fourth, how a PGO variant is labelled,
   since the ELF `.comment` section records the compiler but not whether a
   profile was used. Instrumentation and sampling (`perf record -b` with
   `llvm-profgen`, or BOLT) may need different answers.
