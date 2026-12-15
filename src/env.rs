@@ -38,6 +38,6 @@ impl EnvFingerprint {
     }
 
     pub fn capture() -> Result<Self> {
-        anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1")
+        anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F5")
     }
 }

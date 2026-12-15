@@ -75,5 +75,5 @@ pub fn toolchain_of_binary(path: &str) -> Result<Toolchain> {
 }
 
 pub fn package_state(_pkgname: &str) -> Result<PackageState> {
-    anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1")
+    anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F4")
 }

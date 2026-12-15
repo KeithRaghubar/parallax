@@ -13,9 +13,10 @@ The crate is `parallax-bench`; the binary is `parallax`. A second workspace
 member, `layer/` (`parallax-layer`), is a Vulkan layer loaded into other
 applications. Select one crate with `make test ARGS="-p parallax-layer"`.
 
-**`docs/design.md` is the source of truth.** It records the approved design, the
-verified facts the design rests on, and the milestone breakdown. Read it before
-changing measurement or comparison behaviour.
+**`docs/design.md` is the source of truth.** It records the approved design and
+the verified facts the design rests on. Read it before changing measurement or
+comparison behaviour. Planned work is in `ROADMAP.md` (see "Roadmap and release
+notes" below).
 
 ## Commands
 
@@ -25,8 +26,13 @@ make test                                      # all tests
 make test ARGS="--test stats <test_name>"      # a single test
 make test-x                                    # serial, with output
 make lint                                      # clippy -D warnings
-make check                                     # fmt --check + clippy + test  (the gate)
+make check                                     # fmt, clippy, tests, roadmap + notes  (the gate)
 make layer-run APP="vkcube --c 2000"           # run an app with the Vulkan layer logging
+make next-id TYPE=F                            # next free roadmap ID (B/DEV/DOC/F/Q/STD)
+make roadmap-table                             # regenerate ROADMAP.md's Planned table
+make roadmap-view SORT=effort                  # print that table sorted (read-only)
+make next-bump                                 # version bump the release notes require
+make test-tools                                # tests for tools/ (Python, via uv)
 ```
 
 `make check` must exit 0 before any work is considered done.
@@ -36,16 +42,43 @@ make layer-run APP="vkcube --c 2000"           # run an app with the Vulkan laye
 Early. Pure logic and the Vulkan layer are written and tested; anything requiring
 a live compositor or deeper system integration is stubbed.
 
-Stubs `bail!` with a pointer to their milestone in `docs/design.md`. **Do not
+Stubs `bail!` with a pointer to their roadmap item in `ROADMAP.md`. **Do not
 replace a stub with invented behaviour** — a stub that returns plausible-looking
 numbers is worse than one that fails, because this tool's entire value is that
-its output can be trusted. Implement the milestone or leave the stub.
+its output can be trusted. Implement the item or leave the stub.
 
 Implemented: `stats` (all), `manifest`, `store` schema, `probe::intervals_ms` /
 `discard_warmup`, `provenance::parse_comment`, `env::hash`, `layer_log` (and the
 `frames` command), and all of `layer/`.
 Stubbed: `probe::record`, `probe::toplevel_watch`, `stimulus::launch`,
 `provenance::package_state`, `env::capture`.
+
+## Roadmap and release notes
+
+- **`ROADMAP.md` = planned; `docs/ROADMAP-ABANDONED.md` = decided against (with
+  why and what would reopen it); `docs/release-notes/` = shipped.** The three are
+  one ID namespace (`<version>-<TYPE><n>`, version from the root `Cargo.toml`,
+  counters reset on a minor or major bump). IDs never appear in
+  `docs/design.md`. **Never hand-pick an ID: run `make next-id TYPE=F`.**
+- **Implementing an item removes its ROADMAP entry in the same commit** (no
+  "done" marker) **and appends its entry to `docs/release-notes/unreleased.md`**
+  under the matching Keep a Changelog section, in ascending ID order, `---`
+  between entries: ``- **`<ID>` — <title>.** **Before:** … **Now:** …``. The
+  title states the behaviour *after* the change (rewrite a bug's title, which
+  names the defect); `**Now:**` is always required, `**Before:**` for a `B` or
+  anything that replaces a behaviour. `DOC` (README, user guides) and `DEV`
+  (only `tests/`, `layer/tests/`, `tools/`, `Makefile`, `.claude/`) file under
+  `## Changed` only. Internal docs get no ID. A `Q` is promoted or abandoned
+  before any code is written.
+- **Commit messages use the same labels**: the subject states the new
+  behaviour, the body gives `Before:` then `Now:`.
+- **Every Planned entry ends with `*Priority: <low|med|high> · Effort:
+  <small|medium|large> · Bump: <patch|minor|major>*`**, and the summary table is
+  generated from those tags: run `make roadmap-table` after any add, removal or
+  retag. `make check` fails on a stale table, an untagged entry, an ID
+  collision or a malformed accumulator entry (`tools/check_notes.py`).
+- Released `docs/release-notes/v*.md` files are history and are not edited. No
+  release has been cut yet; the steps are manual until `0.1.0-DEV2`.
 
 ## Architecture
 

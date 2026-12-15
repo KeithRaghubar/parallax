@@ -28,5 +28,5 @@ impl Scenario {
 }
 
 pub fn launch(_scenario: Scenario) -> Result<std::process::Child> {
-    anyhow::bail!("not yet implemented: see docs/design.md, Milestone 2")
+    anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F6")
 }

@@ -32,7 +32,8 @@ been shipping myself a regression?**
 
 Early. The design is in [`docs/design.md`](docs/design.md). The statistics layer,
 the Vulkan layer and `parallax frames` work; recording and comparing runs are not
-implemented yet.
+implemented yet. Planned work is in [`ROADMAP.md`](ROADMAP.md), and what has
+changed is in [`docs/release-notes/`](docs/release-notes/).
 
 ## Building
 

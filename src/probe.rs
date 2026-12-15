@@ -50,9 +50,9 @@ pub fn discard_warmup(frames: &[Frame], warmup_secs: f64) -> &[Frame] {
 }
 
 pub fn record(_duration_secs: u64) -> Result<Vec<Frame>> {
-    anyhow::bail!("not yet implemented: see docs/design.md, Milestone 2")
+    anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F6")
 }
 
 pub fn toplevel_watch(_app: &str) -> Result<f64> {
-    anyhow::bail!("not yet implemented: see docs/design.md, Milestone 3")
+    anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F7")
 }

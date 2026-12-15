@@ -188,10 +188,10 @@ The sysforge side is a separate spec in that repository.
 3. **Downgrade can break the session.** Mitigated by the sysforge manifest above;
    a documented recovery path is required before the first stock run.
 
-## Milestones
+## Order of work
 
-1. **Provenance + env + store.** No measurement. `parallax provenance`, `env`,
-   `runs` work. Fully testable without a compositor.
-2. **Frame probe + stimulus.** `record --scenario vkmark-windowed`.
-3. **Startup latency.** `record --scenario startup` via toplevel-list.
-4. **Compare.** Fingerprint gating, between-session variance, verdict rendering.
+Planned work lives in [`ROADMAP.md`](../ROADMAP.md), and ideas decided against in
+[`ROADMAP-ABANDONED.md`](ROADMAP-ABANDONED.md); this document carries no roadmap
+IDs. The order is: provenance and the environment fingerprint (no measurement,
+testable without a compositor), then the frame probe with its stimulus and the
+run store, then startup latency, then the comparison.

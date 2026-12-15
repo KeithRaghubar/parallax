@@ -56,16 +56,16 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Record { .. } => {
-            anyhow::bail!("not yet implemented: see docs/design.md, Milestone 2")
+            anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F6 and 0.1.0-F7")
         }
-        Command::Runs => anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1"),
+        Command::Runs => anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F6"),
         Command::Compare { .. } => {
-            anyhow::bail!("not yet implemented: see docs/design.md, Milestone 4")
+            anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F8")
         }
         Command::Provenance { .. } => {
-            anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1")
+            anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F4")
         }
-        Command::Env => anyhow::bail!("not yet implemented: see docs/design.md, Milestone 1"),
+        Command::Env => anyhow::bail!("not yet implemented: see ROADMAP.md, 0.1.0-F5"),
         Command::Frames { log } => {
             let text = std::fs::read_to_string(&log)
                 .map_err(anyhow::Error::from)
