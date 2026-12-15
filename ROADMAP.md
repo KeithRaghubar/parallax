@@ -110,6 +110,7 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
 | `0.1.0-DEV2` | make release-patch, release-minor and release-major cut a release | low | small | patch |
 | `0.1.0-B2` | sandboxed applications are logged too | low | medium | patch |
 | `0.1.0-Q2` | whether layer logs go into the run store | low | medium | minor |
+| `0.1.0-Q3` | whether parallax drives the training workload for a PGO build | low | medium | minor |
 | `0.1.0-F9` | the Vulkan layer logs how long the GPU spent on each frame | low | large | minor |
 | `0.1.0-F11` | a frame-pacing layer, judged by parallax | low | large | minor |
 | `0.1.0-Q1` | what NVK shader-compiler change to make, and how to measure it | low | large | minor |
@@ -305,3 +306,26 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
   timestamps, and a label and provenance for a run that parallax did not start.
   *Priority: low · Effort: medium · Bump: minor* — `parallax frames` already
   answers a single run; this only matters once `compare` (`0.1.0-F8`) exists.
+
+---
+
+- **`0.1.0-Q3` — whether parallax drives the training workload for a PGO
+  build.** A PGO build needs a repeatable workload run against an instrumented
+  binary, and the stimulus already provides one. The profile itself comes from
+  the compiler runtime (`LLVM_PROFILE_FILE`) or from `perf`, never from
+  parallax: frame timestamps say nothing about which code paths ran. Four things
+  are undecided. First, whether this belongs in parallax at all, or is a script
+  that calls the stimulus. Second, how training runs are kept out of the store:
+  an instrumented binary is slower, and its frames describe a build nobody ships,
+  so the mode should have no path to the store rather than a flag that skips it.
+  `record` could also refuse to measure a binary that exports
+  `__llvm_profile_runtime`. Third, which workload to train on. Training on the
+  scenario that later judges the build lets the verdict reward overfitting, and
+  a single fullscreen client mostly exercises direct scanout rather than the
+  composition paths of a normal session. Fourth, how a PGO variant is labelled,
+  since the ELF `.comment` section records the compiler but not whether a
+  profile was used. Instrumentation and sampling (`perf record -b` with
+  `llvm-profgen`, or BOLT) may need different answers.
+  *Priority: low · Effort: medium · Bump: minor* — measuring a PGO build
+  against a plain one already works without it, through labels; blocked on
+  `stimulus::launch` (`0.1.0-F6`).
