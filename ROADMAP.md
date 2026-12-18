@@ -114,6 +114,7 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
 | `0.1.0-F9` | the Vulkan layer logs how long the GPU spent on each frame | low | large | minor |
 | `0.1.0-F11` | a frame-pacing layer, judged by parallax | low | large | minor |
 | `0.1.0-Q1` | what NVK shader-compiler change to make, and how to measure it | low | large | minor |
+| `0.1.0-Q4` | which workloads closer to real use parallax runs | low | large | minor |
 <!-- END roadmap-table -->
 
 ### Features
@@ -329,3 +330,28 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
   *Priority: low · Effort: medium · Bump: minor* — measuring a PGO build
   against a plain one already works without it, through labels; blocked on
   `stimulus::launch` (`0.1.0-F6`).
+
+---
+
+- **`0.1.0-Q4` — which workloads closer to real use parallax runs.** One
+  rate-limited `vkmark` window on an idle desktop exercises far less of the
+  compositor than a normal session: no window moves, few surfaces, little
+  damage. A regression on those paths would go unseen. None of the candidates
+  uses synthetic input, so this does not reopen `0.1.0-F13`. They are:
+  parallax's own Wayland clients that reproduce how applications load a
+  compositor (many windows and subsurfaces, partial damage, popups,
+  translucency, a surface updating at 24 or 30 fps, fractional scaling, buffer
+  resizes), each paced by its own frame callbacks so every run is identical;
+  workspace switches, moves and maximizes requested through the workspace and
+  toplevel-management protocols instead of input, after checking which ones the
+  installed `cosmic-comp` exposes; and real applications showing fixed content
+  without interaction, such as `mpv` on a local file or a terminal printing a
+  fixed file, whose own package versions provenance would then have to record.
+  What decides it is between-session variance: a load that widens the
+  confidence intervals until every verdict is "no detectable difference" is
+  worse than the current one. A spike measures each candidate's variance
+  against `vkmark-windowed` before any is promoted. Also undecided: what makes a
+  synthetic client representative, and whether a scenario set should be split
+  so a PGO build (`0.1.0-Q3`) is trained on some scenarios and judged on others.
+  *Priority: low · Effort: large · Bump: minor* — matters once the first
+  scenario produces verdicts; blocked on `stimulus::launch` (`0.1.0-F6`).
