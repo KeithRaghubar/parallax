@@ -111,6 +111,10 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
 | `0.1.0-B2` | sandboxed applications are logged too | low | medium | patch |
 | `0.1.0-Q2` | whether layer logs go into the run store | low | medium | minor |
 | `0.1.0-Q3` | whether parallax drives the training workload for a PGO build | low | medium | minor |
+| `0.1.0-Q5` | whether parallax measures under a capped GPU clock or power limit | low | medium | minor |
+| `0.1.0-Q6` | whether parallax measures under a restricted CPU | low | medium | minor |
+| `0.1.0-Q7` | whether parallax measures with software rendering | low | medium | minor |
+| `0.1.0-Q8` | whether parallax measures with driver features hidden | low | medium | minor |
 | `0.1.0-F9` | the Vulkan layer logs how long the GPU spent on each frame | low | large | minor |
 | `0.1.0-F11` | a frame-pacing layer, judged by parallax | low | large | minor |
 | `0.1.0-Q1` | what NVK shader-compiler change to make, and how to measure it | low | large | minor |
@@ -355,3 +359,69 @@ labels its parts `**Before:**` (what it did; required for a `B`) and `**Now:**`
   so a PGO build (`0.1.0-Q3`) is trained on some scenarios and judged on others.
   *Priority: low · Effort: large · Bump: minor* — matters once the first
   scenario produces verdicts; blocked on `stimulus::launch` (`0.1.0-F6`).
+
+---
+
+- **`0.1.0-Q5` — whether parallax measures under a capped GPU clock or power
+  limit.** Old hardware is the main target for improvements, and nothing can
+  emulate an old GPU: a VM's virtio-gpu still renders on this machine's GPU.
+  Locking GPU clocks or lowering the power limit (`nvidia-smi -lgc`, `-lmc`,
+  `-pl`) leaves this GPU less headroom, so a regression hidden by a fast GPU
+  may show. It scales compute and memory bandwidth down together, though, and
+  keeps the architecture, driver and VRAM, so a result says how a build behaves
+  on a capped modern GPU, never on an old one. Undecided: which caps the
+  installed driver honours on this GPU, and whether they hold steady across a
+  run; how the cap enters the environment fingerprint, since two runs under
+  different caps must never be compared; and whether parallax only records the
+  cap, leaving setting it to the operator as with build swaps (it needs root
+  and persists until reset).
+  *Priority: low · Effort: medium · Bump: minor* — a proxy for the main target
+  only, and only once runs can be recorded; blocked on `env::capture`
+  (`0.1.0-F5`) and `0.1.0-F6`.
+
+---
+
+- **`0.1.0-Q6` — whether parallax measures under a restricted CPU.** On old
+  machines a compositor often runs out of CPU before GPU: damage tracking,
+  buffer handling and protocol work are CPU-side. Restricting cores with a
+  cgroup `cpuset`, capping `scaling_max_freq`, or turning SMT off reproduces
+  that pressure more faithfully than a GPU cap (`0.1.0-Q5`), though a large
+  shared cache still makes this CPU unlike an old one. Undecided: whether the
+  restriction applies to the compositor alone, the stimulus alone, or the whole
+  session, since each answers a different question; which settings the
+  fingerprint records (cpuset, frequency cap, SMT state, beyond the governor it
+  already lists); and, as with `0.1.0-Q5`, whether parallax only records the
+  restriction.
+  *Priority: low · Effort: medium · Bump: minor* — likely the most realistic
+  old-hardware proxy available on this machine; blocked on `env::capture`
+  (`0.1.0-F5`) and `0.1.0-F6`.
+
+---
+
+- **`0.1.0-Q7` — whether parallax measures with software rendering.**
+  `lavapipe` and `llvmpipe` with few threads (`LP_NUM_THREADS`) make a slow,
+  fairly deterministic renderer whose low variance may expose CPU-side
+  regressions that a hardware GPU hides. It says nothing about any real GPU:
+  the whole bottleneck moves to the CPU. Undecided: whether software rendering
+  applies to the stimulus only, which leaves the compositor on the hardware GPU,
+  or to the compositor too, which needs its own session or a nested compositor;
+  whether the fingerprint's GPU and driver fields already tell such runs apart
+  or the thread count must be recorded too; and whether its lower variance
+  makes it worth a scenario of its own.
+  *Priority: low · Effort: medium · Bump: minor* — a regression detector, not
+  an old-hardware proxy; blocked on `0.1.0-F6`.
+
+---
+
+- **`0.1.0-Q8` — whether parallax measures with driver features hidden.**
+  Old GPUs lack extensions and API versions this one has, so the compositor and
+  applications take fallback paths there. Hiding features
+  (`MESA_VK_VERSION_OVERRIDE`, disabling extensions) sends them down those
+  paths on this machine, which tests the fallback code but not its speed on old
+  hardware. Undecided: which overrides the installed NVIDIA driver honours, since
+  most are Mesa-only and so need `0.1.0-Q1`'s switch to nouveau; which
+  processes they apply to; and how they enter the fingerprint, which records no
+  environment variables today.
+  *Priority: low · Effort: medium · Bump: minor* — tests whether fallback paths
+  work rather than how fast they are; blocked on `env::capture` (`0.1.0-F5`)
+  and `0.1.0-F6`.
